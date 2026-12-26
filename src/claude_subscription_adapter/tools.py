@@ -114,11 +114,18 @@ def tools_file_payload(tools: Sequence[ClientTool]) -> str:
 
 
 def mcp_config(tools_file: str) -> str:
-    """Run the stub by path, not `-m litellm...`, so each request does not import the whole package."""
+    """Run the stub by path, isolated (`-I`), so this package's own modules never shadow one `mcp` imports.
+
+    `alwaysLoad`: listed before the first turn, else the CLI may answer before it has seen the caller's tools.
+    """
     return json.dumps(
         {
             "mcpServers": {
-                MCP_SERVER_NAME: {"command": sys.executable, "args": [str(_STUB_SERVER_PATH), tools_file]},
+                MCP_SERVER_NAME: {
+                    "command": sys.executable,
+                    "args": ["-I", str(_STUB_SERVER_PATH), tools_file],
+                    "alwaysLoad": True,
+                },
             }
         }
     )

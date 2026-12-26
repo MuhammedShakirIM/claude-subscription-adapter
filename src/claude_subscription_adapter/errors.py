@@ -3,6 +3,7 @@
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from math import isfinite
 from typing import Final, TypeGuard, assert_never
 
@@ -18,12 +19,19 @@ _MISSING_BINARY: Final = re.compile(
     re.IGNORECASE,
 )
 _NOT_AUTHENTICATED: Final = re.compile(
-    r"log[\s-]?in|logged[\s-]?in|auth|unauthorized|invalid api key|credential", re.IGNORECASE
+    r"log[\s-]?in|logged[\s-]?in|\bauth|unauthorized|invalid api key|credential", re.IGNORECASE
 )
 _AUTHENTICATION_FINE: Final = re.compile(
     r"\bauthenticated successfully\b|\bdeauthenticate\b|\blogin\.log\b|\blogged[\s-]?in successfully\b",
     re.IGNORECASE,
 )
+
+_USAGE_LIMIT: Final = re.compile(
+    r"usage limit|hit your limit|(?<!rate )limit reached|out of (?:extra )?usage", re.IGNORECASE
+)
+_RESET_CLOCK: Final = re.compile(r"resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?", re.IGNORECASE)
+_RESET_EPOCH: Final = re.compile(r"\|(\d{10})\b")
+_OUT_OF_TURNS: Final = re.compile(r"max(?:imum)?[ _-]?(?:number of )?turns", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +47,16 @@ class CLINotAuthenticated:
 @dataclass(frozen=True, slots=True)
 class RateLimited:
     detail: str
+
+
+@dataclass(frozen=True, slots=True)
+class UsageLimitReached:
+    resets_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class OutOfTurns:
+    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +81,17 @@ class UnexpectedExit:
     stderr: str
 
 
-CLIFailure = CLINotInstalled | CLINotAuthenticated | RateLimited | PromptTooLong | TimedOut | QueueFull | UnexpectedExit
+CLIFailure = (
+    CLINotInstalled
+    | CLINotAuthenticated
+    | RateLimited
+    | UsageLimitReached
+    | OutOfTurns
+    | PromptTooLong
+    | TimedOut
+    | QueueFull
+    | UnexpectedExit
+)
 
 
 def _trim(detail: str) -> str:
@@ -107,6 +135,22 @@ def raise_public(failure: CLIFailure) -> AdapterError:
                     f"Claude Code CLI was rate limited: {limit}"
                     if (limit := _trim(detail))
                     else "Claude Code CLI was rate limited."
+                ),
+            )
+        case UsageLimitReached(resets_at):
+            return AdapterError(
+                status_code=429,
+                code="usage_limit",
+                message="Claude's usage limit is reached"
+                + (f"; it resets at {resets_at}." if resets_at else ". Try again later."),
+            )
+        case OutOfTurns():
+            return AdapterError(
+                status_code=502,
+                code="out_of_turns",
+                message=(
+                    "This answer needed more steps (each web search is one) than allowed. "
+                    "Narrow the question, or raise CLAUDE_CODE_MAX_TURNS."
                 ),
             )
         case PromptTooLong(detail):
@@ -190,6 +234,23 @@ def _mentions_missing_auth(text: str) -> bool:
     return bool(_NOT_AUTHENTICATED.search(text)) and not _AUTHENTICATION_FINE.search(text)
 
 
+def reset_time(text: str) -> str:
+    """When a usage limit resets, as the CLI said it ("3 pm", "3:30 pm"), or "" when it said nothing readable."""
+    if found := _RESET_CLOCK.search(text):
+        hour, minute, half = found.group(1), found.group(2), found.group(3).lower()
+        return f"{int(hour)}{':' + minute if minute and minute != '00' else ''} {half}m"
+    if found := _RESET_EPOCH.search(text):
+        at: Final = datetime.fromtimestamp(int(found.group(1))).astimezone()
+        shown: Final = f":{at.minute:02d}" if at.minute else ""
+        return f"{at.hour % 12 or 12}{shown} {'am' if at.hour < 12 else 'pm'}"
+    return ""
+
+
+def failed_run(events: tuple[object, ...]) -> bool:
+    """The CLI's closing `result` can say the run failed even with exit code 0."""
+    return any(_is_event(e) and e.get("type") == "result" and e.get("is_error") is True for e in events)
+
+
 def _rate_limit_detail(events: tuple[Mapping[str, object], ...]) -> str | None:
     hits: Final = tuple(_event_text(event) for event in events if _is_rate_limit(event))
     return next((text for text in hits if text), next(iter(hits), None))
@@ -215,11 +276,18 @@ def classify_failure(
     events: Final = tuple(event for event in stdout_events if _is_event(event))
     event_text: Final = " ".join(_event_text(event) for event in events).strip()
 
+    if any(event.get("subtype") == "error_max_turns" for event in events) or _OUT_OF_TURNS.search(event_text):
+        return OutOfTurns()
+
     # A long prompt is not retryable, so it must win over a rate limit the same output may also mention.
     if _mentions_long_prompt(stderr):
         return PromptTooLong(detail=stderr.strip())
     if _mentions_long_prompt(event_text):
         return PromptTooLong(detail=event_text)
+
+    for text in (stderr, event_text):
+        if _USAGE_LIMIT.search(text):
+            return UsageLimitReached(resets_at=reset_time(text))
 
     # A missing login stays broken until someone fixes it, so it must not be reported as a retryable rate limit.
     if _mentions_missing_auth(stderr):

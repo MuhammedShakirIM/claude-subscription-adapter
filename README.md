@@ -1,11 +1,27 @@
 # Claude Subscription Adapter
 
+> [!WARNING]
+> **For experiments and personal learning only. Use it at your own risk.**
+>
+> This is an unofficial project. It is not made, approved or supported by
+> Anthropic or OpenAI. To our understanding, **Anthropic and OpenAI do not
+> permit using their consumer subscriptions through adapters like this one**.
+> Using it may get your account limited, suspended or permanently closed.
+>
+> **We strongly recommend against any commercial or production use.** Use the
+> official [Anthropic API](https://platform.claude.com/) or
+> [OpenAI API](https://platform.openai.com/) for that.
+>
+> Muhammed Shakir is not responsible for any loss or damage, material or
+> otherwise. Read the full [Disclaimer and terms of use](#disclaimer-and-terms-of-use)
+> before you install or run it.
+
 Run applications built for the OpenAI Chat Completions API against your local
-Claude Code subscription. The adapter starts Claude Code on the machine where
+Claude Code or Codex (ChatGPT) subscription. The adapter starts the CLI on the machine where
 the server runs and exposes a small, OpenAI-compatible HTTP API for chat,
 streaming, and application-defined function tools.
 
-It is intended for local development and self-hosted use. It is not an
+It is intended for local experiments on your own computer. It is not an
 Anthropic API proxy and does not use an Anthropic API key: Claude Code must
 already be installed and authenticated for the operating-system user running
 the adapter.
@@ -108,6 +124,40 @@ CSA_MODELS='{"sonnet":"claude-sonnet-5-5","opus":"claude-opus-5-5"}'
 aliases. Shell environment variables override `.env`; `--host`
 and `--port` override their corresponding environment variables.
 
+## Codex
+
+The same endpoint also answers with the Codex CLI on your ChatGPT subscription.
+Only the model name changes; tools, streaming, web search, images and sessions
+work as they do with Claude Code.
+
+| `model` | Answered by |
+| --- | --- |
+| `codex` | Codex, with `CODEX_MODEL` (default `gpt-6.1-sol`) |
+| `codex/<model>` or `gpt-...` | Codex, with that model |
+| anything else | Claude Code |
+
+A `CSA_MODELS` alias may point at Codex too: `{"fast":"codex/gpt-6-luna"}`.
+
+The Codex program is installed with the adapter by `uv sync`. It uses the
+sign-in in `~/.codex/auth.json`; if there is none, run `codex login` (or sign in
+with the Codex editor extension). Check it with:
+
+```bash
+curl "http://127.0.0.1:9001/ready?provider=codex"
+CSA_MODEL=codex uv run examples/langchain_tools.py
+```
+
+When Codex asks for one of your tools its answer stays open until your next
+request brings the results. If they take longer than `CODEX_TOOL_WAIT_SECONDS`,
+or the server restarts, the next request continues from the full message
+history instead. `reasoning_effort` on a request is honoured by Codex.
+
+## Images
+
+User messages may contain `image_url` parts with base64 data URLs
+(`data:image/png;base64,...`; png, jpeg, gif or webp), for both CLIs. Links to
+images on the web are refused.
+
 ## Web search
 
 Claude Code's own `WebSearch` tool is enabled for every request. Ask for a
@@ -134,7 +184,8 @@ WebSearch runs inside the Claude Code process. It is not returned as an
 OpenAI/LangChain function call, and your application must not execute or send
 back a tool result for it. Claude Code completes the search and returns its
 normal assistant answer. In streaming responses, search progress is carried in
-the nonstandard `provider_specific_fields.claude_code_cli_web_search` field;
+the nonstandard `provider_specific_fields.web_search` field of the delta (its
+`status`, `query` and a short `summary`);
 standard text deltas continue to work normally.
 
 For a runnable LangChain version that saves the resulting answer, run:
@@ -309,12 +360,24 @@ when it contains `CSA_API_KEY`.
 | `CLAUDE_CODE_MAX_OUTPUT_TOKENS` | `32000` | Maximum output-token cap sent to Claude Code. |
 | `CLAUDE_CODE_MAX_CONCURRENCY` | `4` | Maximum concurrent Claude Code processes. |
 | `CLAUDE_CODE_MAX_QUEUE_LENGTH` | `20` | Maximum waiting requests; additional requests receive `429`. |
+| `CLAUDE_CODE_MAX_TURNS` | `10` | Steps Claude may take in one request; each web search is one. |
 | `CLAUDE_CODE_SESSION_INACTIVITY_WINDOW_SECONDS` | `14400` | Cleanup window for opt-in resumed sessions. |
+| `CODEX_MODEL` | `gpt-6.1-sol` | Model used for `model="codex"`. |
+| `CODEX_REASONING_EFFORT` | `medium` | `none`, `minimal`, `low`, `medium`, `high` or `xhigh`. |
+| `CODEX_PATH` | installed with the adapter | Codex executable path or command name. |
+| `CODEX_AUTH_FILE` | `~/.codex/auth.json` | The Codex sign-in to use. |
+| `CODEX_TIMEOUT_SECONDS` | `600` | Per-request timeout, excluding time spent queued. |
+| `CODEX_TOOL_WAIT_SECONDS` | `600` | How long an open answer waits for your tool results. |
+| `CODEX_MAX_CONCURRENCY` | `4` | Codex answers written at once. |
+| `CODEX_MAX_QUEUE_LENGTH` | `20` | Maximum waiting requests; additional requests receive `429`. |
+| `CODEX_SESSION_INACTIVITY_WINDOW_SECONDS` | `14400` | Cleanup window for opt-in continued conversations. |
 
 ### Authentication and network exposure
 
-The default loopback binding is appropriate for one machine. To expose the
-server beyond loopback, set a long random API key and terminate TLS at a
+Keep the default loopback binding: the adapter is meant for one person on one
+machine, and we recommend against exposing it (see the
+[disclaimer](#disclaimer-and-terms-of-use)). If you still bind it beyond
+loopback for an experiment on a private network, set a long random API key and terminate TLS at a
 trusted reverse proxy; this adapter itself serves HTTP only.
 
 ```bash
@@ -346,7 +409,7 @@ Available routes:
 | `POST` | `/v1/chat/completions` | Chat completions, tools, and optional SSE streaming. |
 | `GET` | `/v1/models` | Configured public model aliases and their Claude Code targets. |
 | `GET` | `/health` | Process liveness; never authenticated. |
-| `GET` | `/ready` | Verifies that Claude Code is installed and logged in. |
+| `GET` | `/ready` | Verifies that Claude Code (or Codex, with `?provider=codex`) is installed and logged in. |
 | `GET` | `/openapi.json` | OpenAPI schema; never authenticated. |
 
 ## Conversations and sessions
@@ -366,7 +429,7 @@ run one server worker so its session map and request queue remain consistent.
 The supported surface is intentionally focused:
 
 - Supported message roles are `system`, `developer`, `user`, `assistant`, and
-  `tool`; text content and text parts are accepted.
+  `tool`; text content, text parts and (user messages) embedded images are accepted.
 - `n` must be `1`.
 - Sampling and structured-output controls accepted by some OpenAI clients are
   forwarded for compatibility but are not enforced by the underlying provider.
@@ -423,3 +486,66 @@ See [project-docs/migration-manifest.md](project-docs/migration-manifest.md)
 for provenance and
 [project-docs/review-notes.md](project-docs/review-notes.md) for release
 evidence.
+
+## Disclaimer and terms of use
+
+By downloading, installing, running, copying or changing this software, you
+accept everything below. If you do not accept it, do not use the software.
+
+1. **Experimental use only.** This project is shared for research, learning and
+   personal experiments. It is not a finished product. It may be wrong, break
+   or stop working at any time, for example when a provider changes its CLI,
+   service or rules.
+2. **Not permitted by the providers.** To our understanding, Anthropic and
+   OpenAI do not permit using their subscriptions through adapters of this
+   kind. Nothing here grants you, or claims to grant you, permission to do so.
+   Their terms apply to you and take priority over anything in this
+   repository. They can change at any time, so read the current ones yourself:
+   - Anthropic: [Consumer Terms](https://www.anthropic.com/legal/consumer-terms),
+     [Commercial Terms](https://www.anthropic.com/legal/commercial-terms) and
+     [Usage Policy](https://www.anthropic.com/legal/aup)
+   - OpenAI: [Terms of Use](https://openai.com/policies/terms-of-use/) and
+     [Usage Policies](https://openai.com/policies/usage-policies/)
+3. **Your account is at risk.** A provider may limit, suspend or permanently
+   close your account, refuse a refund, charge you, or take other action. You
+   accept that risk in full.
+4. **No commercial or production use.** We strongly recommend against using
+   this software in a business, for clients, in a paid product or service, or
+   in anything people depend on. Use the providers' official APIs instead.
+5. **Do not share or resell access.** Do not use this software to give other
+   people access to your subscription, to pool accounts, or to get around usage
+   limits, billing, safety measures or regional restrictions.
+6. **Your responsibility.** You alone are responsible for how you use this
+   software, for following the providers' terms and the laws that apply to you,
+   for what you send, for what the models answer, and for any action taken by
+   your own tools. Model answers can be wrong, so check them. Do not send
+   confidential, personal or regulated data.
+7. **Security.** The adapter uses the Claude and Codex sign-ins on your
+   computer. Anyone who can reach it can use your subscription. Keep it on your
+   own machine and never expose it to the internet.
+8. **No warranty.** The software is provided "as is" and "as available",
+   without warranty of any kind, express or implied, including
+   merchantability, fitness for a particular purpose, accuracy, availability
+   and non-infringement. There is no promise of support, fixes or updates.
+9. **No liability.** To the fullest extent the law allows, Muhammed Shakir and
+   the contributors are not liable for any claim, loss or damage of any kind,
+   material or otherwise, direct or indirect. This includes loss of money,
+   profit, business, data, reputation, accounts or access, and any claim by a
+   provider or other third party, even if they were told it could happen.
+10. **Claims caused by your use.** To the fullest extent the law allows, you
+    are responsible for any claim, cost or penalty that results from your use
+    of this software, and you will not hold Muhammed Shakir or the contributors
+    responsible for it.
+11. **No affiliation.** This project is independent. Claude, Claude Code and
+    Anthropic are trademarks of Anthropic. OpenAI, ChatGPT and Codex are
+    trademarks of OpenAI. The names are used only to say what the software
+    works with.
+12. **Not legal advice.** Nothing in this repository is legal advice. If you
+    are unsure whether you may use it, ask the provider or a lawyer.
+
+## License
+
+The code is released under the [MIT License](LICENSE). Parts of
+it derive from LiteLLM, copyright Berri AI, whose notice is kept in that file.
+The license covers only the code in this repository. It gives you no rights to any Anthropic or OpenAI
+service, and the recommendations above still stand.

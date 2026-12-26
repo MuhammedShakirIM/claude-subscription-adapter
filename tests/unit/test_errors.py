@@ -6,16 +6,20 @@ from claude_subscription_adapter.errors import (
     CLIFailure,
     CLINotAuthenticated,
     CLINotInstalled,
+    OutOfTurns,
     PromptTooLong,
     QueueFull,
     RateLimited,
     TimedOut,
     UnexpectedExit,
+    UsageLimitReached,
     classify_failure,
     raise_public,
 )
 
 _STATUS_BY_KIND = {
+    "UsageLimitReached": 429,
+    "OutOfTurns": 502,
     "CLINotInstalled": 503,
     "CLINotAuthenticated": 503,
     "RateLimited": 429,
@@ -255,6 +259,8 @@ def test_every_failure_kind_maps_to_its_specified_status():
             CLINotAuthenticated(detail=""),
             RateLimited(detail="x"),
             PromptTooLong(detail="x"),
+            UsageLimitReached(resets_at=""),
+            OutOfTurns(),
             TimedOut(seconds=1),
             QueueFull(waiting=1, retry_after_seconds=1),
             UnexpectedExit(exit_code=1, stderr="x"),
@@ -268,6 +274,8 @@ def test_every_failure_kind_maps_to_its_specified_status():
         "RateLimited": 429,
         "PromptTooLong": 400,
         "TimedOut": 504,
+        "UsageLimitReached": 429,
+        "OutOfTurns": 502,
         "QueueFull": 429,
         "UnexpectedExit": 502,
     }
@@ -383,7 +391,7 @@ def test_surrounding_whitespace_is_removed_from_the_reported_stderr():
     assert error.message.endswith("boom")
 
 
-def test_running_out_of_turns_reports_the_clis_own_reason_instead_of_an_empty_message():
+def test_running_out_of_turns_is_its_own_failure():
     """The CLI exits 1 with nothing on stderr; its `result` event's `errors` list is the only explanation."""
     failure = classify_failure(
         exit_code=1,
@@ -399,5 +407,11 @@ def test_running_out_of_turns_reports_the_clis_own_reason_instead_of_an_empty_me
         ),
     )
 
-    assert failure == UnexpectedExit(exit_code=1, stderr="Reached maximum number of turns (10)")
-    assert "Reached maximum number of turns (10)" in raise_public(failure).message
+    assert failure == OutOfTurns()
+
+
+def test_a_usage_limit_says_when_it_resets():
+    failure = classify_failure(exit_code=1, stderr="Claude AI usage limit reached, resets at 3:30pm")
+
+    assert failure == UsageLimitReached(resets_at="3:30 pm")
+    assert "3:30 pm" in raise_public(failure).message

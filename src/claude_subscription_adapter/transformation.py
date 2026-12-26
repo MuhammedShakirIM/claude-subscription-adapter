@@ -9,7 +9,7 @@ from typing import Final, Literal, TypeGuard
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
-from .schemas import AllMessageValues
+from .schemas import IMAGE_DATA_URL, AllMessageValues
 
 ConversationRole = Literal["user", "assistant"]
 
@@ -51,9 +51,22 @@ _MESSAGE_ADAPTER: Final = TypeAdapter(_Message)
 
 
 @dataclass(frozen=True, slots=True)
+class Picture:
+    number: int
+    """The number the turn's text names it by, counted over the whole conversation."""
+    media_type: str
+    data: str
+
+    @property
+    def url(self) -> str:
+        return f"data:{self.media_type};base64,{self.data}"
+
+
+@dataclass(frozen=True, slots=True)
 class ConversationTurn:
     role: ConversationRole
     content: str
+    pictures: tuple[Picture, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,7 +128,9 @@ def _body(message: _Message) -> str:
     return _PART_SEPARATOR.join(part for part in (text, *calls) if part)
 
 
-def _to_turn(message: _Message, body: str, tool_names: Mapping[str, str]) -> ConversationTurn | None:
+def _to_turn(
+    message: _Message, body: str, tool_names: Mapping[str, str], pictures: tuple[Picture, ...] = ()
+) -> ConversationTurn | None:
     if message.role == "assistant":
         return ConversationTurn(role="assistant", content=body)
     if message.role in _TOOL_ROLES:
@@ -124,7 +139,7 @@ def _to_turn(message: _Message, body: str, tool_names: Mapping[str, str]) -> Con
         call_label: Final = f" (id {call_id})" if call_id and call_id != name else ""
         return ConversationTurn(role="user", content=f"Tool result from `{name}`{call_label}:\n{body or _EMPTY_RESULT}")
     if message.role == "user":
-        return ConversationTurn(role="user", content=body)
+        return ConversationTurn(role="user", content=body, pictures=pictures)
     return None
 
 
@@ -135,9 +150,44 @@ def _turn_role(turn: ConversationTurn) -> ConversationRole:
 def _merge_consecutive(turns: tuple[ConversationTurn, ...]) -> tuple[ConversationTurn, ...]:
     grouped: Final = groupby(turns, key=_turn_role)
     return tuple(
-        ConversationTurn(role=role, content=_TURN_SEPARATOR.join(turn.content for turn in group))
-        for role, group in grouped
+        ConversationTurn(
+            role=role,
+            content=_TURN_SEPARATOR.join(turn.content for turn in turns_of_role),
+            pictures=tuple(picture for turn in turns_of_role for picture in turn.pictures),
+        )
+        for role, turns_of_role in ((role, tuple(group)) for role, group in grouped)
     )
+
+
+def _picture_url(part: object) -> str | None:
+    if not _is_part_mapping(part) or part.get("type") != "image_url":
+        return None
+    image: Final = part.get("image_url")
+    url: Final = image.get("url") if _is_part_mapping(image) else image
+    return url if isinstance(url, str) and IMAGE_DATA_URL.match(url) else None
+
+
+def _number_pictures(messages: tuple[_Message, ...]) -> tuple[tuple[_Message, tuple[Picture, ...]], ...]:
+    """Each user message with its pictures taken out and named by number in their place."""
+    count = 0  # rebind-ok: numbers run on over the whole conversation
+    found: list[tuple[_Message, tuple[Picture, ...]]] = []  # mutable-ok: accumulating one entry per message
+    for message in messages:
+        if message.role != "user" or not _is_part_sequence(message.content):
+            found.append((message, ()))
+            continue
+        parts: list[object] = []  # mutable-ok: local to this message
+        pictures: list[Picture] = []  # mutable-ok: local to this message
+        for part in message.content:
+            if (url := _picture_url(part)) is None:
+                parts.append(part)
+                continue
+            count += 1
+            header, data = url.split(",", 1)
+            media_type = header.removeprefix("data:").removesuffix(";base64")
+            pictures.append(Picture(number=count, media_type=media_type, data=data))
+            parts.append(f"[picture {count}, shown at the end of this message]")
+        found.append((message.model_copy(update={"content": parts}), tuple(pictures)))
+    return tuple(found)
 
 
 def prepare_cli_input(messages: list[AllMessageValues], *, skip_turns: int = 0) -> CLIInput:
@@ -150,18 +200,20 @@ def prepare_cli_input(messages: list[AllMessageValues], *, skip_turns: int = 0) 
     history, and it must never make a turn silently vanish from what reaches the CLI.
     """
     validated: Final = tuple(_MESSAGE_ADAPTER.validate_python(message) for message in messages)
-    bodies: Final = tuple((message, _body(message)) for message in validated)
+    bodies: Final = tuple((message, _body(message), pictures) for message, pictures in _number_pictures(validated))
     tool_names: Final = MappingProxyType(
         {call.id: call.function.name for message in validated for call in message.tool_calls or () if call.id}
     )
 
     system_prompt: Final = _TURN_SEPARATOR.join(
-        body for message, body in bodies if message.role in _SYSTEM_ROLES and body
+        body for message, body, _ in bodies if message.role in _SYSTEM_ROLES and body
     )
     turns: Final = tuple(
         turn
         for turn in (
-            _to_turn(message, body, tool_names) for message, body in bodies if body or message.role in _TOOL_ROLES
+            _to_turn(message, body, tool_names, pictures)
+            for message, body, pictures in bodies
+            if body or message.role in _TOOL_ROLES
         )
         if turn is not None
     )

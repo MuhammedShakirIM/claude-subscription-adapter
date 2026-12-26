@@ -19,7 +19,7 @@ from pydantic import TypeAdapter, ValidationError
 
 verbose_logger = logging.getLogger(__name__)
 
-from .errors import CLIFailure, QueueFull, TimedOut, classify_failure
+from .errors import CLIFailure, QueueFull, TimedOut, classify_failure, failed_run
 from .sessions import NewSession, ResumeSession, SessionDecision
 from .tools import MCP_SERVER_NAME, ClientTool, mcp_config, tools_file_payload
 from .transformation import ConversationTurn
@@ -31,6 +31,10 @@ DEFAULT_TIMEOUT_SECONDS: Final = 600.0
 DEFAULT_MAX_OUTPUT_TOKENS: Final = 32000
 DEFAULT_MAX_CONCURRENCY: Final = 4
 DEFAULT_MAX_QUEUE_LENGTH: Final = 20
+# Each web search costs a turn, and a caller asking to research several things can use five or six before it
+# answers or calls a tool. Running out ends the run with an error, so leave room.
+DEFAULT_MAX_TURNS: Final = 10
+MAX_TURNS: Final = str(DEFAULT_MAX_TURNS)
 DEFAULT_RETRY_AFTER_SECONDS: Final = 30.0
 DEFAULT_INACTIVITY_WINDOW_SECONDS: Final = 4 * 60 * 60.0
 
@@ -50,8 +54,12 @@ _ALTERNATE_PROVIDER_SWITCHES: Final = frozenset(
         "CLAUDE_CODE_USE_FOUNDRY",
         "CLAUDE_CODE_SKIP_BEDROCK_AUTH",
         "CLAUDE_CODE_SKIP_VERTEX_AUTH",
+        # With either of these two, the CLI's own web search fails on the Claude 5.5 models (API Error 400).
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+        "DISABLE_TELEMETRY",
     }
 )
+_ALTERNATE_PROVIDER_PATTERN: Final = re.compile(r"CLAUDE_CODE_USE_.*|CLAUDE_CODE_SKIP_.*_AUTH")
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +72,7 @@ class CLISettings:
     max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
     max_concurrency: int = DEFAULT_MAX_CONCURRENCY
     max_queue_length: int = DEFAULT_MAX_QUEUE_LENGTH
+    max_turns: int = DEFAULT_MAX_TURNS
     session_inactivity_window_seconds: float = DEFAULT_INACTIVITY_WINDOW_SECONDS
 
 
@@ -194,6 +203,7 @@ def read_settings(environment: Mapping[str, str]) -> CLISettings:
         max_output_tokens=_positive_count(environment, "CLAUDE_CODE_MAX_OUTPUT_TOKENS", DEFAULT_MAX_OUTPUT_TOKENS),
         max_concurrency=_positive_count(environment, "CLAUDE_CODE_MAX_CONCURRENCY", DEFAULT_MAX_CONCURRENCY),
         max_queue_length=_positive_count(environment, "CLAUDE_CODE_MAX_QUEUE_LENGTH", DEFAULT_MAX_QUEUE_LENGTH),
+        max_turns=_positive_count(environment, "CLAUDE_CODE_MAX_TURNS", DEFAULT_MAX_TURNS),
         session_inactivity_window_seconds=_positive_number(
             environment, "CLAUDE_CODE_SESSION_INACTIVITY_WINDOW_SECONDS", DEFAULT_INACTIVITY_WINDOW_SECONDS
         ),
@@ -208,11 +218,6 @@ def transcripts_dir(working_directory: str) -> Path:
     """
     escaped: Final = re.sub(r"[^A-Za-z0-9]", "-", working_directory)
     return Path.home() / ".claude" / "projects" / escaped
-
-
-# Each web search costs a turn, and a caller asking to research several things can use five or six before it
-# answers or calls a tool. Running out ends the run with an error, so leave room.
-MAX_TURNS: Final = "10"
 
 
 def _session_args(session: SessionDecision | None) -> tuple[str, ...]:
@@ -239,6 +244,8 @@ def build_process_args(
     include_partial_messages: bool = False,
     mcp_config: str | None = None,
     session: SessionDecision | None = None,
+    max_turns: int = DEFAULT_MAX_TURNS,
+    pictures: bool = False,
 ) -> tuple[str, ...]:
     """The headless single-shot invocation. Extra flags belong before `-p`, which introduces the prompt.
 
@@ -249,6 +256,7 @@ def build_process_args(
         "--system-prompt-file" if use_prompt_file else "--system-prompt",
         system_prompt,
         "--verbose",
+        *(("--input-format", "stream-json") if pictures else ()),
         "--output-format",
         "stream-json",
         # Without this the CLI sends only whole assistant messages, so a streaming caller gets no deltas.
@@ -267,7 +275,7 @@ def build_process_args(
         "WebSearch",
         *((f"mcp__{MCP_SERVER_NAME}",) if mcp_config is not None else ()),
         "--max-turns",
-        MAX_TURNS,
+        str(max_turns),
         "--model",
         model,
         "--autocompact",
@@ -290,16 +298,19 @@ def build_process_env(
         for key, value in environment.items()
         if key not in dropped
         and key not in _ALTERNATE_PROVIDER_SWITCHES
+        and not _ALTERNATE_PROVIDER_PATTERN.fullmatch(key)
         and not key.startswith(_ALTERNATE_PROVIDER_PREFIXES)
     }
     return {
         **inherited,
         "CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(settings.max_output_tokens),
-        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": inherited.get("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
         "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
         "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
         **({} if persist_session else {"CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1"}),
         "DISABLE_NON_ESSENTIAL_MODEL_CALLS": inherited.get("DISABLE_NON_ESSENTIAL_MODEL_CALLS", "1"),
+        "DISABLE_ERROR_REPORTING": "1",
+        "DISABLE_AUTOUPDATER": "1",
+        "DISABLE_BUG_COMMAND": "1",
     }
 
 
@@ -326,7 +337,18 @@ def prepare_tools_file(client_tools: Sequence[ClientTool]) -> str | None:
 
 
 def _stdin_payload(conversation: Sequence[ConversationTurn]) -> bytes:
-    return json.dumps([{"role": turn.role, "content": turn.content} for turn in conversation]).encode("utf-8")
+    """The turns as JSON; with a picture among them, one line of stream-json holding both."""
+    text: Final = json.dumps([{"role": turn.role, "content": turn.content} for turn in conversation])
+    pictures: Final = tuple(picture for turn in conversation for picture in turn.pictures)
+    if not pictures:
+        return text.encode("utf-8")
+    content: list[dict[str, object]] = [{"type": "text", "text": text}]  # mutable-ok: built once, then serialised
+    for picture in pictures:
+        source = {"type": "base64", "media_type": picture.media_type, "data": picture.data}
+        content.append({"type": "text", "text": f"Picture {picture.number}:"})
+        content.append({"type": "image", "source": source})
+    line: Final = {"type": "user", "message": {"role": "user", "content": content}}
+    return json.dumps(line).encode("utf-8") + b"\n"
 
 
 _EVENT_ADAPTER: Final = TypeAdapter(dict[str, object])
@@ -388,7 +410,7 @@ async def _slot(settings: CLISettings) -> AsyncIterator[QueueFull | None]:
     try:
         yield None
     finally:
-        line.last_run_seconds = asyncio.get_running_loop().time() - started
+        line.last_run_seconds = max(1.0, asyncio.get_running_loop().time() - started)
         guard.release()
 
 
@@ -422,7 +444,7 @@ async def _finish_stream(
     async with asyncio.timeout_at(deadline):
         stderr: Final = (await process.read_stderr()).decode("utf-8", errors="replace")
         exit_code: Final = await process.wait()
-    if exit_code == 0:
+    if exit_code == 0 and not failed_run(events):
         return None
     return classify_failure(
         exit_code=exit_code,
@@ -481,6 +503,8 @@ async def stream_cli(
             include_partial_messages=include_partial_messages,
             mcp_config=mcp_config(tools_file) if tools_file is not None else None,
             session=session,
+            max_turns=settings.max_turns,
+            pictures=any(turn.pictures for turn in conversation),
         )
         env: Final = build_process_env(environment, settings, persist_session=session is not None)
 
@@ -493,7 +517,8 @@ async def stream_cli(
                 on_started(asyncio.get_running_loop().time() - queued_at)
             try:
                 if settings.working_directory == DEFAULT_WORKING_DIRECTORY:
-                    Path(DEFAULT_WORKING_DIRECTORY).mkdir(exist_ok=True)
+                    Path(DEFAULT_WORKING_DIRECTORY).mkdir(mode=0o700, exist_ok=True)
+                    Path(DEFAULT_WORKING_DIRECTORY).chmod(0o700)
                 process: Final = await spawner(
                     executable=settings.executable,
                     args=args,
