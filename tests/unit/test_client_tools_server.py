@@ -4,7 +4,7 @@ import pytest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from claude_subscription_adapter.tools import _STUB_SERVER_PATH, read_client_tools, tools_file_payload
+from cli_adapters.tools import _STUB_SERVER_PATH, read_client_tools, tools_file_payload
 
 
 @pytest.mark.asyncio

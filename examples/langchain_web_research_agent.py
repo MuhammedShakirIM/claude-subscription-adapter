@@ -30,7 +30,7 @@ def web_search(query: str) -> str:
     url = "https://api.duckduckgo.com/?" + urlencode(
         {"q": query, "format": "json", "no_html": "1", "skip_disambig": "1"}
     )
-    request = Request(url, headers={"User-Agent": "claude-subscription-adapter-example/1.0"})
+    request = Request(url, headers={"User-Agent": "cli-adapters-example/1.0"})
     with urlopen(request, timeout=20) as response:
         payload = json.load(response)
 
@@ -55,9 +55,9 @@ def save_search_response(filename: str = "web_search_response.txt") -> str:
 
 
 model = ChatOpenAI(
-    model=os.getenv("CSA_MODEL", "sonnet"),
-    base_url=os.getenv("CSA_BASE_URL", "http://localhost:9001/v1"),
-    api_key=os.getenv("CSA_API_KEY", "local"),
+    model=os.getenv("CLI_ADAPTERS_MODEL", "sonnet"),
+    base_url=os.getenv("CLI_ADAPTERS_BASE_URL", "http://localhost:9001/v1"),
+    api_key=os.getenv("CLI_ADAPTERS_API_KEY", "local"),
     use_responses_api=False,
 ).bind_tools([web_search, save_search_response])
 

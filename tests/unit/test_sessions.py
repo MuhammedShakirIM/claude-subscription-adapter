@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_subscription_adapter.sessions import (
+from cli_adapters.sessions import (
     NewSession,
     ResumeSession,
     SessionStore,
@@ -169,7 +169,7 @@ async def test_a_swept_key_starts_a_new_session_on_its_next_request(tmp_path):
 
 
 def test_transcripts_dir_escapes_the_working_directory_to_match_the_real_cli_layout():
-    from claude_subscription_adapter.transport import transcripts_dir
+    from cli_adapters.transport import transcripts_dir
 
     result = transcripts_dir("/tmp/claude-code-cli")
 

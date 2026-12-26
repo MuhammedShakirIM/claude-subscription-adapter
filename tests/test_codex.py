@@ -6,10 +6,10 @@ import json
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from claude_subscription_adapter.api import create_app
-from claude_subscription_adapter.codex import CodexService
-from claude_subscription_adapter.codex.home import CodexSettings
-from claude_subscription_adapter.config import ServerConfig
+from cli_adapters.api import create_app
+from cli_adapters.codex import CodexService
+from cli_adapters.codex.home import CodexSettings
+from cli_adapters.config import ServerConfig
 
 TOOLS = [{"type": "function", "function": {"name": "lookup", "parameters": {}}}]
 PNG = "data:image/png;base64,AAAA"
@@ -85,7 +85,7 @@ def codex(tmp_path):
 
         service = CodexService(
             starter=start,
-            environment={"OPENAI_API_KEY": "sk-x", "CSA_API_KEY": "secret"},
+            environment={"OPENAI_API_KEY": "sk-x", "CLI_ADAPTERS_API_KEY": "secret"},
             settings=CodexSettings(program="codex", auth_file=auth, root=tmp_path / "root", **settings),
         )
         service.started = seen
@@ -120,7 +120,7 @@ async def test_a_tool_call_leaves_the_turn_open_and_the_result_goes_on_in_it(cod
     assert server.killed
     env = service.started[0]["env"]
     assert env["OPENAI_API_KEY"] == ""
-    assert "CSA_API_KEY" not in env
+    assert "CLI_ADAPTERS_API_KEY" not in env
 
 
 async def test_a_lost_turn_starts_afresh_with_the_whole_conversation(codex):

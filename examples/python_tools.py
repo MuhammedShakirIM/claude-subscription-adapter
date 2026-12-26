@@ -5,7 +5,7 @@ import os
 from openai import OpenAI
 
 client = OpenAI(
-    base_url=os.getenv("CSA_BASE_URL", "http://localhost:9001/v1"), api_key=os.getenv("CSA_API_KEY", "local")
+    base_url=os.getenv("CLI_ADAPTERS_BASE_URL", "http://localhost:9001/v1"), api_key=os.getenv("CLI_ADAPTERS_API_KEY", "local")
 )
 tools = [
     {
@@ -25,7 +25,7 @@ functions = {"multiply": lambda a, b: a * b}
 messages = [{"role": "user", "content": "Use multiply to calculate 19 times 23."}]
 for _ in range(10):
     answer = (
-        client.chat.completions.create(model=os.getenv("CSA_MODEL", "sonnet"), messages=messages, tools=tools)
+        client.chat.completions.create(model=os.getenv("CLI_ADAPTERS_MODEL", "sonnet"), messages=messages, tools=tools)
         .choices[0]
         .message
     )

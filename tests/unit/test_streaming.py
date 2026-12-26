@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_subscription_adapter.streaming import (
+from cli_adapters.streaming import (
     DEFAULT_FINISH_REASON,
     StreamState,
     advance,
@@ -11,7 +11,7 @@ from claude_subscription_adapter.streaming import (
     close_stream,
     stream_chunks,
 )
-from claude_subscription_adapter.tools import read_client_tools
+from cli_adapters.tools import read_client_tools
 
 _FIXTURES = Path(__file__).parents[1] / "fixtures"
 

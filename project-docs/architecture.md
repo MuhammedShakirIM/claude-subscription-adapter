@@ -1,4 +1,4 @@
-# Claude Subscription Adapter: architecture and migration plan
+# CLI Adapters: architecture and migration plan
 
 Status: proposed for review; implementation has not started  
 Date: 11 November 2026  
@@ -6,7 +6,7 @@ Requirements: [my-docs/requirements.md](../my-docs/requirements.md)
 
 ## 1. Intended outcome
 
-Extract the custom Claude Code CLI provider from `/Users/shakir/projects/projekts-litellm-v1` into a small, independently installable Python package named `claude-subscription-adapter`. Reuse its transport, event parsing, tool bridge, usage accounting, session support, and regression tests. Replace its LiteLLM integration with a small HTTP server and local protocol types.
+Extract the custom Claude Code CLI provider from `/Users/shakir/projects/projekts-litellm-v1` into a small, independently installable Python package named `cli-adapters`. Reuse its transport, event parsing, tool bridge, usage accounting, session support, and regression tests. Replace its LiteLLM integration with a small HTTP server and local protocol types.
 
 The server will listen on `http://localhost:9001` by default, with client API base URL `http://localhost:9001/v1`. Host and port will be configurable. Applications select the model in each request. Python, LangChain, and LangGraph applications retain ownership of their tools and execute them through their normal tool loops.
 
@@ -105,7 +105,7 @@ Tool deltas may initially contain complete arguments in one chunk because the so
 
 ## 5. What to copy and what to replace
 
-All source paths below are relative to `/Users/shakir/projects/projekts-litellm-v1`. Target module names are under `src/claude_subscription_adapter/`.
+All source paths below are relative to `/Users/shakir/projects/projekts-litellm-v1`. Target module names are under `src/cli_adapters/`.
 
 | Source | Target | Treatment |
 | --- | --- | --- |
@@ -161,7 +161,7 @@ Cleanup may delete only transcripts created and tracked by this adapter. The pro
 
 ## 7. Packaging, installation and configuration
 
-Use a `src/` package, `pyproject.toml`, a wheel/sdist build and a console entry point named `claude-subscription-adapter`. Proposed minimum Python is 3.11, consistent with the source's `asyncio.timeout_at` use. Verify the final dependency constraints against that minimum during packaging.
+Use a `src/` package, `pyproject.toml`, a wheel/sdist build and a console entry point named `cli-adapters`. Proposed minimum Python is 3.11, consistent with the source's `asyncio.timeout_at` use. Verify the final dependency constraints against that minimum during packaging.
 
 Direct runtime dependencies: FastAPI, Uvicorn, Pydantic and MCP. Use standard-library `argparse` for the small CLI. MCP remains a runtime dependency because application tools are a core requirement. The source declares `mcp>=2.2.0,<3` in its MCP extra; test the copied server against the chosen version instead of assuming compatibility with older MCP APIs. Pin tested development versions in the lockfile and publish appropriate dependency ranges.
 
@@ -170,24 +170,24 @@ OpenAI's Python client, HTTPX, LangChain and LangGraph belong in test/example de
 The following commands describe the **proposed published interface**, not an already available PyPI package:
 
 ```bash
-uv tool install claude-subscription-adapter
-claude-subscription-adapter serve
-claude-subscription-adapter serve --port 9100
+uv tool install cli-adapters
+cli-adapters serve
+cli-adapters serve --port 9100
 
 # Run without a persistent tool installation
-uvx claude-subscription-adapter serve --port 9001
+uvx cli-adapters serve --port 9001
 
 # Install into a project when embedding or managing it with that project
-uv add claude-subscription-adapter
-uv run claude-subscription-adapter serve
+uv add cli-adapters
+uv run cli-adapters serve
 ```
 
 Recommend `uv tool install` for the standalone server because it gives the command its own environment. `uv add` is appropriate for a project dependency. These choices follow [uv's tool installation model](https://docs.astral.sh/uv/guides/tools/). Installing the package does not start a background daemon; `serve` starts a foreground server with normal shutdown handling.
 
 | Setting | Proposed default | Notes |
 | --- | --- | --- |
-| `--host` / `CSA_HOST` | `127.0.0.1` | Local access; examples use `localhost` |
-| `--port` / `CSA_PORT` | `9001` | Validate range and report bind failures clearly |
+| `--host` / `CLI_ADAPTERS_HOST` | `127.0.0.1` | Local access; examples use `localhost` |
+| `--port` / `CLI_ADAPTERS_PORT` | `9001` | Validate range and report bind failures clearly |
 | `CLAUDE_CODE_PATH` | `claude` | Retain existing environment name |
 | `CLAUDE_CODE_CWD` | Adapter-owned neutral directory | Avoid inheriting a client/source repository |
 | `CLAUDE_CODE_TIMEOUT_SECONDS` | `600` | Preserve the source's execution timeout semantics |
@@ -196,7 +196,7 @@ Recommend `uv tool install` for the standalone server because it gives the comma
 | `CLAUDE_CODE_MAX_QUEUE_LENGTH` | `20` | Reject excess requests with retry guidance |
 | `CLAUDE_CODE_SESSION_INACTIVITY_WINDOW_SECONDS` | `14400` | Applies only to opt-in sessions |
 | Web search | Enabled | Preserve the source default; an optional disable switch can be added separately |
-| `CSA_API_KEY` | Unset | Optional bearer token locally; require it for non-loopback binding |
+| `CLI_ADAPTERS_API_KEY` | Unset | Optional bearer token locally; require it for non-loopback binding |
 
 CLI flags override environment settings, which override defaults. Models are supplied per request and passed to `--model`; optional configured aliases map to actual CLI model IDs. Do not silently substitute models or hardcode a supposedly current model catalogue.
 

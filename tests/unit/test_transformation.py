@@ -3,7 +3,7 @@ from itertools import pairwise
 
 import pytest
 
-from claude_subscription_adapter.transformation import ConversationTurn, prepare_cli_input
+from cli_adapters.transformation import ConversationTurn, prepare_cli_input
 
 
 def test_system_messages_join_into_one_prompt():

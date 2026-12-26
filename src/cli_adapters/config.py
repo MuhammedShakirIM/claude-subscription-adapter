@@ -35,34 +35,34 @@ class ServerConfig:
         except ValueError:
             local = self.host == "localhost"
         if not local and not self.api_key:
-            raise ValueError("CSA_API_KEY is required for non-loopback binding")
+            raise ValueError("CLI_ADAPTERS_API_KEY is required for non-loopback binding")
         if not 1 <= self.port <= 65535:
             raise ValueError("port must be between 1 and 65535")
         if not isinstance(self.models, dict):
             # This is operator-supplied configuration; cli.main presents every invalid setting uniformly.
-            raise ValueError("CSA_MODELS must be a JSON object mapping non-empty string aliases to model names")  # noqa: TRY004
+            raise ValueError("CLI_ADAPTERS_MODELS must be a JSON object mapping non-empty string aliases to model names")  # noqa: TRY004
         for alias, model in self.models.items():
             if not isinstance(alias, str) or not alias.strip() or not isinstance(model, str) or not model.strip():
-                raise ValueError("CSA_MODELS must map non-empty string aliases to non-empty string model names")
+                raise ValueError("CLI_ADAPTERS_MODELS must map non-empty string aliases to non-empty string model names")
 
     @classmethod
     def from_env(cls):
         # Local configuration is convenient for development, while real environment variables remain authoritative.
         load_dotenv(dotenv_path=Path.cwd() / ".env", override=False)
-        raw_models = os.getenv("CSA_MODELS", json.dumps(DEFAULT_MODELS))
+        raw_models = os.getenv("CLI_ADAPTERS_MODELS", json.dumps(DEFAULT_MODELS))
         try:
             models = json.loads(raw_models)
         except json.JSONDecodeError as exc:
-            raise ValueError("CSA_MODELS must be valid JSON object mapping aliases to model names") from exc
+            raise ValueError("CLI_ADAPTERS_MODELS must be valid JSON object mapping aliases to model names") from exc
         try:
-            port = int(os.getenv("CSA_PORT", "9001"))
+            port = int(os.getenv("CLI_ADAPTERS_PORT", "9001"))
         except ValueError as exc:
-            raise ValueError("CSA_PORT must be an integer") from exc
+            raise ValueError("CLI_ADAPTERS_PORT must be an integer") from exc
 
         config = cls(
-            host=os.getenv("CSA_HOST", "127.0.0.1"),
+            host=os.getenv("CLI_ADAPTERS_HOST", "127.0.0.1"),
             port=port,
-            api_key=os.getenv("CSA_API_KEY"),
+            api_key=os.getenv("CLI_ADAPTERS_API_KEY"),
             models=models,
             codex_model=os.getenv("CODEX_MODEL", "").strip() or DEFAULT_CODEX_MODEL,
         )

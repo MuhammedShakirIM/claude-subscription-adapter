@@ -2,7 +2,7 @@ from typing import get_args
 
 import pytest
 
-from claude_subscription_adapter.errors import (
+from cli_adapters.errors import (
     CLIFailure,
     CLINotAuthenticated,
     CLINotInstalled,

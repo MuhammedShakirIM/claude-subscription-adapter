@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from claude_subscription_adapter.errors import (
+from cli_adapters.errors import (
     CLIFailure,
     CLINotAuthenticated,
     CLINotInstalled,
@@ -16,11 +16,11 @@ from claude_subscription_adapter.errors import (
     UnexpectedExit,
     UsageLimitReached,
 )
-from claude_subscription_adapter.schemas import AdapterError as CustomLLMError
-from claude_subscription_adapter.service import CompletionService as ClaudeCodeCLI
-from claude_subscription_adapter.sessions import SessionStore
-from claude_subscription_adapter.streaming import assemble_answer, stream_chunks
-from claude_subscription_adapter.transport import (
+from cli_adapters.schemas import AdapterError as CustomLLMError
+from cli_adapters.service import CompletionService as ClaudeCodeCLI
+from cli_adapters.sessions import SessionStore
+from cli_adapters.streaming import assemble_answer, stream_chunks
+from cli_adapters.transport import (
     DEFAULT_MAX_CONCURRENCY,
     DEFAULT_MAX_OUTPUT_TOKENS,
     DEFAULT_TIMEOUT_SECONDS,

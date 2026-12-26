@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
 NOT_ALLOWED = -32601
-CLIENT_INFO = {"name": "claude_subscription_adapter", "title": "Claude Subscription Adapter", "version": "1"}
+CLIENT_INFO = {"name": "cli_adapters", "title": "CLI Adapters", "version": "1"}
 
 
 class Pipe(Protocol):

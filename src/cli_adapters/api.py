@@ -52,7 +52,7 @@ def create_app(config=None, service=None, codex=None):
                     await task
             await codex.aclose()
 
-    app = FastAPI(title="Claude Subscription Adapter", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="CLI Adapters", version="0.1.0", lifespan=lifespan)
     app.state.service = service
 
     async def authorize(request: Request):

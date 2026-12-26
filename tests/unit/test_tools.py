@@ -1,6 +1,6 @@
 import pytest
 
-from claude_subscription_adapter.tools import caller_name, read_client_tools
+from cli_adapters.tools import caller_name, read_client_tools
 
 
 def _function(name, **extra):

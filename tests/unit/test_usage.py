@@ -1,6 +1,6 @@
 import pytest
 
-from claude_subscription_adapter.usage import read_cli_usage
+from cli_adapters.usage import read_cli_usage
 
 
 def test_full_payload_reports_all_four_counts():

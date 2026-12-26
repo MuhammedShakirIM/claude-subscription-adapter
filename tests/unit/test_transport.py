@@ -6,11 +6,11 @@ from uuid import uuid4
 
 import pytest
 
-from claude_subscription_adapter.errors import CLINotInstalled, QueueFull, TimedOut, UnexpectedExit
-from claude_subscription_adapter.sessions import NewSession, ResumeSession
-from claude_subscription_adapter.tools import read_client_tools
-from claude_subscription_adapter.transformation import ConversationTurn
-from claude_subscription_adapter.transport import (
+from cli_adapters.errors import CLINotInstalled, QueueFull, TimedOut, UnexpectedExit
+from cli_adapters.sessions import NewSession, ResumeSession
+from cli_adapters.tools import read_client_tools
+from cli_adapters.transformation import ConversationTurn
+from cli_adapters.transport import (
     DEFAULT_INACTIVITY_WINDOW_SECONDS,
     DEFAULT_MAX_CONCURRENCY,
     DEFAULT_MAX_OUTPUT_TOKENS,

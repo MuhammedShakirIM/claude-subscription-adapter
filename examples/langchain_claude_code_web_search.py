@@ -17,9 +17,9 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 model = ChatOpenAI(
-    model=os.getenv("CSA_MODEL", "sonnet"),
-    base_url=os.getenv("CSA_BASE_URL", "http://localhost:9001/v1"),
-    api_key=os.getenv("CSA_API_KEY", "local"),
+    model=os.getenv("CLI_ADAPTERS_MODEL", "sonnet"),
+    base_url=os.getenv("CLI_ADAPTERS_BASE_URL", "http://localhost:9001/v1"),
+    api_key=os.getenv("CLI_ADAPTERS_API_KEY", "local"),
     use_responses_api=False,
 )
 

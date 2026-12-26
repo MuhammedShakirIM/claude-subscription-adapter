@@ -3,9 +3,9 @@ import json
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from claude_subscription_adapter.api import create_app
-from claude_subscription_adapter.config import ServerConfig
-from claude_subscription_adapter.service import CompletionService
+from cli_adapters.api import create_app
+from cli_adapters.config import ServerConfig
+from cli_adapters.service import CompletionService
 
 
 class Process:
@@ -125,21 +125,21 @@ async def test_validation_auth_and_schema():
 
 @pytest.mark.parametrize("models", [[], {"": "sonnet"}, {"sonnet": ""}, {"sonnet": 1}])
 def test_invalid_model_aliases_are_rejected(models):
-    with pytest.raises(ValueError, match="CSA_MODELS"):
+    with pytest.raises(ValueError, match="CLI_ADAPTERS_MODELS"):
         ServerConfig(models=models).validate()
 
 
 def test_invalid_model_alias_json_is_rejected_at_startup(monkeypatch):
-    monkeypatch.setenv("CSA_MODELS", "[]")
-    with pytest.raises(ValueError, match="CSA_MODELS"):
+    monkeypatch.setenv("CLI_ADAPTERS_MODELS", "[]")
+    with pytest.raises(ValueError, match="CLI_ADAPTERS_MODELS"):
         ServerConfig.from_env()
 
 
 def test_dotenv_is_loaded_without_overwriting_environment(monkeypatch, tmp_path):
-    (tmp_path / ".env").write_text('CSA_PORT=9102\nCSA_MODELS={"alias":"from-dotenv"}\n', encoding="utf-8")
+    (tmp_path / ".env").write_text('CLI_ADAPTERS_PORT=9102\nCLI_ADAPTERS_MODELS={"alias":"from-dotenv"}\n', encoding="utf-8")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("CSA_MODELS", raising=False)
-    monkeypatch.setenv("CSA_PORT", "9103")
+    monkeypatch.delenv("CLI_ADAPTERS_MODELS", raising=False)
+    monkeypatch.setenv("CLI_ADAPTERS_PORT", "9103")
 
     config = ServerConfig.from_env()
 
@@ -149,7 +149,7 @@ def test_dotenv_is_loaded_without_overwriting_environment(monkeypatch, tmp_path)
 
 def test_default_models_without_dotenv(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("CSA_MODELS", raising=False)
+    monkeypatch.delenv("CLI_ADAPTERS_MODELS", raising=False)
 
     expected = {"sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5"}
     assert ServerConfig.from_env().models == expected
@@ -158,7 +158,7 @@ def test_default_models_without_dotenv(monkeypatch, tmp_path):
 
 def test_explicit_empty_model_mapping_overrides_defaults(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("CSA_MODELS", "{}")
+    monkeypatch.setenv("CLI_ADAPTERS_MODELS", "{}")
 
     assert ServerConfig.from_env().models == {}
 

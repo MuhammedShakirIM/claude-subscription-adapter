@@ -7,7 +7,7 @@ from .config import ServerConfig
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="claude-subscription-adapter")
+    parser = argparse.ArgumentParser(prog="cli-adapters")
     sub = parser.add_subparsers(dest="command", required=True)
     serve = sub.add_parser("serve")
     serve.add_argument("--host")

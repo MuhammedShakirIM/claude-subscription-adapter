@@ -1,4 +1,4 @@
-# Claude Subscription Adapter
+# CLI Adapters
 
 > [!WARNING]
 > **For experiments and personal learning only. Use it at your own risk.**
@@ -62,14 +62,14 @@ Clone the repository and install its dependencies:
 
 ```bash
 git clone <repository-url>
-cd claude-subscription-adapter
+cd cli-adapters
 uv sync
 ```
 
 Start the server in one terminal:
 
 ```bash
-uv run claude-subscription-adapter serve
+uv run cli-adapters serve
 ```
 
 It listens on `http://127.0.0.1:9001` by default. Confirm that both the HTTP
@@ -99,7 +99,7 @@ print(response.choices[0].message.content)
 ```
 
 `api_key="local"` is a placeholder while server authentication is disabled.
-If `CSA_API_KEY` is configured, supply that exact value instead.
+If `CLI_ADAPTERS_API_KEY` is configured, supply that exact value instead.
 
 ### Default models and optional overrides
 
@@ -113,14 +113,14 @@ To customize these aliases, optionally copy the example environment file:
 cp .env.example .env
 ```
 
-Then set `CSA_MODELS` to models available to your Claude Code account, for
+Then set `CLI_ADAPTERS_MODELS` to models available to your Claude Code account, for
 example:
 
 ```dotenv
-CSA_MODELS='{"sonnet":"claude-sonnet-5-5","opus":"claude-opus-5-5"}'
+CLI_ADAPTERS_MODELS='{"sonnet":"claude-sonnet-5-5","opus":"claude-opus-5-5"}'
 ```
 
-`CSA_MODELS` replaces the complete default mapping; set it to `{}` to disable
+`CLI_ADAPTERS_MODELS` replaces the complete default mapping; set it to `{}` to disable
 aliases. Shell environment variables override `.env`; `--host`
 and `--port` override their corresponding environment variables.
 
@@ -136,7 +136,7 @@ work as they do with Claude Code.
 | `codex/<model>` or `gpt-...` | Codex, with that model |
 | anything else | Claude Code |
 
-A `CSA_MODELS` alias may point at Codex too: `{"fast":"codex/gpt-6-luna"}`.
+A `CLI_ADAPTERS_MODELS` alias may point at Codex too: `{"fast":"codex/gpt-6-luna"}`.
 
 The Codex program is installed with the adapter by `uv sync`. It uses the
 sign-in in `~/.codex/auth.json`; if there is none, run `codex login` (or sign in
@@ -144,7 +144,7 @@ with the Codex editor extension). Check it with:
 
 ```bash
 curl "http://127.0.0.1:9001/ready?provider=codex"
-CSA_MODEL=codex uv run examples/langchain_tools.py
+CLI_ADAPTERS_MODEL=codex uv run examples/langchain_tools.py
 ```
 
 When Codex asks for one of your tools its answer stays open until your next
@@ -294,9 +294,9 @@ def customer_plan(customer_id: str) -> str:
 
 
 model = ChatOpenAI(
-    model=os.getenv("CSA_MODEL", "sonnet"),
-    base_url=os.getenv("CSA_BASE_URL", "http://localhost:9001/v1"),
-    api_key=os.getenv("CSA_API_KEY", "local"),
+    model=os.getenv("CLI_ADAPTERS_MODEL", "sonnet"),
+    base_url=os.getenv("CLI_ADAPTERS_BASE_URL", "http://localhost:9001/v1"),
+    api_key=os.getenv("CLI_ADAPTERS_API_KEY", "local"),
     use_responses_api=False,
 ).bind_tools([customer_plan])
 
@@ -346,14 +346,14 @@ assistant message plus its tool results.
 
 The server loads `.env` from its current working directory at startup. Copy
 `.env.example` for all available settings. Keep `.env` out of source control
-when it contains `CSA_API_KEY`.
+when it contains `CLI_ADAPTERS_API_KEY`.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `CSA_HOST` | `127.0.0.1` | Bind address. A non-loopback address requires `CSA_API_KEY`. |
-| `CSA_PORT` | `9001` | Listening port. `serve --port` takes precedence. |
-| `CSA_API_KEY` | unset | Bearer token required by chat, models, and ready endpoints when set. |
-| `CSA_MODELS` | `{"sonnet":"claude-sonnet-5-5","opus":"claude-opus-5-5"}` | JSON object replacing the default model aliases. |
+| `CLI_ADAPTERS_HOST` | `127.0.0.1` | Bind address. A non-loopback address requires `CLI_ADAPTERS_API_KEY`. |
+| `CLI_ADAPTERS_PORT` | `9001` | Listening port. `serve --port` takes precedence. |
+| `CLI_ADAPTERS_API_KEY` | unset | Bearer token required by chat, models, and ready endpoints when set. |
+| `CLI_ADAPTERS_MODELS` | `{"sonnet":"claude-sonnet-5-5","opus":"claude-opus-5-5"}` | JSON object replacing the default model aliases. |
 | `CLAUDE_CODE_PATH` | `claude` | Claude Code executable path or command name. |
 | `CLAUDE_CODE_CWD` | neutral temporary directory | Working directory given to Claude Code. Leave empty unless a specific directory is required. |
 | `CLAUDE_CODE_TIMEOUT_SECONDS` | `600` | Per-request CLI timeout, excluding time spent queued. |
@@ -381,9 +381,9 @@ loopback for an experiment on a private network, set a long random API key and t
 trusted reverse proxy; this adapter itself serves HTTP only.
 
 ```bash
-CSA_HOST=0.0.0.0 \
-CSA_API_KEY='replace-with-a-long-random-secret' \
-uv run claude-subscription-adapter serve
+CLI_ADAPTERS_HOST=0.0.0.0 \
+CLI_ADAPTERS_API_KEY='replace-with-a-long-random-secret' \
+uv run cli-adapters serve
 ```
 
 Clients then send it as a bearer token, which the OpenAI SDK does when passed
@@ -396,10 +396,10 @@ curl -s http://localhost:9001/v1/models | jq
 curl -s http://localhost:9001/ready | jq
 ```
 
-When `CSA_API_KEY` is set, add:
+When `CLI_ADAPTERS_API_KEY` is set, add:
 
 ```bash
--H "Authorization: Bearer $CSA_API_KEY"
+-H "Authorization: Bearer $CLI_ADAPTERS_API_KEY"
 ```
 
 Available routes:
@@ -459,7 +459,7 @@ All examples default to `sonnet` and `http://localhost:9001/v1`. Override them
 without changing source code:
 
 ```bash
-CSA_MODEL=your-model CSA_BASE_URL=http://localhost:9100/v1 \
+CLI_ADAPTERS_MODEL=your-model CLI_ADAPTERS_BASE_URL=http://localhost:9100/v1 \
 uv run examples/langchain_claude_code_web_search.py
 ```
 
@@ -468,7 +468,7 @@ uv run examples/langchain_claude_code_web_search.py
 | Symptom | What to check |
 | --- | --- |
 | `/ready` returns `503` | Run `claude auth status --json`; install Claude Code or set `CLAUDE_CODE_PATH` if it is outside `PATH`. |
-| Client gets `401` | Set the client's `api_key` to the same value as `CSA_API_KEY`. |
+| Client gets `401` | Set the client's `api_key` to the same value as `CLI_ADAPTERS_API_KEY`. |
 | Client gets `429` | The Claude Code account may be rate limited, or the adapter queue is full. Reduce traffic, wait, or tune concurrency and queue limits. |
 | Client gets `504` | Increase `CLAUDE_CODE_TIMEOUT_SECONDS` only after checking the prompt size, model, and tool workflow. |
 | A local tool never runs | This is expected: the adapter returns a tool call. Your application must execute it and send a `role="tool"` result with the matching ID. |

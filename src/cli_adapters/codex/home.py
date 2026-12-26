@@ -88,7 +88,7 @@ def read_codex_settings(environment: Mapping[str, str]) -> CodexSettings:
     return CodexSettings(
         program=_program(text("CODEX_PATH")),
         auth_file=Path(text("CODEX_AUTH_FILE") or f"{text('CODEX_HOME') or '~/.codex'}/{AUTH_FILE}").expanduser(),
-        root=(Path(tempfile.gettempdir()) / "claude-subscription-adapter-codex").resolve(),
+        root=(Path(tempfile.gettempdir()) / "cli-adapters-codex").resolve(),
         reasoning_effort=effort if effort in EFFORTS else "medium",
         timeout_seconds=_positive_number(environment, "CODEX_TIMEOUT_SECONDS", 600.0),
         tool_wait_seconds=_positive_number(environment, "CODEX_TOOL_WAIT_SECONDS", 600.0),
@@ -157,7 +157,7 @@ def prepare_home(settings: CodexSettings) -> bool:
 
 
 def child_environment(environment: Mapping[str, str], settings: CodexSettings) -> dict[str, str]:
-    kept = {key: value for key, value in environment.items() if not key.startswith("CSA_")}
+    kept = {key: value for key, value in environment.items() if not key.startswith("CLI_ADAPTERS_")}
     return {**kept, "CODEX_HOME": str(settings.home), **dict.fromkeys(BLANKED_ENV, "")}
 
 
