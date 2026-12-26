@@ -1,11 +1,27 @@
 # Claude Subscription Adapter
 
+> [!WARNING]
+> **For experiments and personal learning only. Use it at your own risk.**
+>
+> This is an unofficial project. It is not made, approved or supported by
+> Anthropic or OpenAI. To our understanding, **Anthropic and OpenAI do not
+> permit using their consumer subscriptions through adapters like this one**.
+> Using it may get your account limited, suspended or permanently closed.
+>
+> **We strongly recommend against any commercial or production use.** Use the
+> official [Anthropic API](https://platform.claude.com/) or
+> [OpenAI API](https://platform.openai.com/) for that.
+>
+> Muhammed Shakir is not responsible for any loss or damage, material or
+> otherwise. Read the full [Disclaimer and terms of use](#disclaimer-and-terms-of-use)
+> before you install or run it.
+
 Run applications built for the OpenAI Chat Completions API against your local
 Claude Code or Codex (ChatGPT) subscription. The adapter starts the CLI on the machine where
 the server runs and exposes a small, OpenAI-compatible HTTP API for chat,
 streaming, and application-defined function tools.
 
-It is intended for local development and self-hosted use. It is not an
+It is intended for local experiments on your own computer. It is not an
 Anthropic API proxy and does not use an Anthropic API key: Claude Code must
 already be installed and authenticated for the operating-system user running
 the adapter.
@@ -358,8 +374,10 @@ when it contains `CSA_API_KEY`.
 
 ### Authentication and network exposure
 
-The default loopback binding is appropriate for one machine. To expose the
-server beyond loopback, set a long random API key and terminate TLS at a
+Keep the default loopback binding: the adapter is meant for one person on one
+machine, and we recommend against exposing it (see the
+[disclaimer](#disclaimer-and-terms-of-use)). If you still bind it beyond
+loopback for an experiment on a private network, set a long random API key and terminate TLS at a
 trusted reverse proxy; this adapter itself serves HTTP only.
 
 ```bash
@@ -468,3 +486,66 @@ See [project-docs/migration-manifest.md](project-docs/migration-manifest.md)
 for provenance and
 [project-docs/review-notes.md](project-docs/review-notes.md) for release
 evidence.
+
+## Disclaimer and terms of use
+
+By downloading, installing, running, copying or changing this software, you
+accept everything below. If you do not accept it, do not use the software.
+
+1. **Experimental use only.** This project is shared for research, learning and
+   personal experiments. It is not a finished product. It may be wrong, break
+   or stop working at any time, for example when a provider changes its CLI,
+   service or rules.
+2. **Not permitted by the providers.** To our understanding, Anthropic and
+   OpenAI do not permit using their subscriptions through adapters of this
+   kind. Nothing here grants you, or claims to grant you, permission to do so.
+   Their terms apply to you and take priority over anything in this
+   repository. They can change at any time, so read the current ones yourself:
+   - Anthropic: [Consumer Terms](https://www.anthropic.com/legal/consumer-terms),
+     [Commercial Terms](https://www.anthropic.com/legal/commercial-terms) and
+     [Usage Policy](https://www.anthropic.com/legal/aup)
+   - OpenAI: [Terms of Use](https://openai.com/policies/terms-of-use/) and
+     [Usage Policies](https://openai.com/policies/usage-policies/)
+3. **Your account is at risk.** A provider may limit, suspend or permanently
+   close your account, refuse a refund, charge you, or take other action. You
+   accept that risk in full.
+4. **No commercial or production use.** We strongly recommend against using
+   this software in a business, for clients, in a paid product or service, or
+   in anything people depend on. Use the providers' official APIs instead.
+5. **Do not share or resell access.** Do not use this software to give other
+   people access to your subscription, to pool accounts, or to get around usage
+   limits, billing, safety measures or regional restrictions.
+6. **Your responsibility.** You alone are responsible for how you use this
+   software, for following the providers' terms and the laws that apply to you,
+   for what you send, for what the models answer, and for any action taken by
+   your own tools. Model answers can be wrong, so check them. Do not send
+   confidential, personal or regulated data.
+7. **Security.** The adapter uses the Claude and Codex sign-ins on your
+   computer. Anyone who can reach it can use your subscription. Keep it on your
+   own machine and never expose it to the internet.
+8. **No warranty.** The software is provided "as is" and "as available",
+   without warranty of any kind, express or implied, including
+   merchantability, fitness for a particular purpose, accuracy, availability
+   and non-infringement. There is no promise of support, fixes or updates.
+9. **No liability.** To the fullest extent the law allows, Muhammed Shakir and
+   the contributors are not liable for any claim, loss or damage of any kind,
+   material or otherwise, direct or indirect. This includes loss of money,
+   profit, business, data, reputation, accounts or access, and any claim by a
+   provider or other third party, even if they were told it could happen.
+10. **Claims caused by your use.** To the fullest extent the law allows, you
+    are responsible for any claim, cost or penalty that results from your use
+    of this software, and you will not hold Muhammed Shakir or the contributors
+    responsible for it.
+11. **No affiliation.** This project is independent. Claude, Claude Code and
+    Anthropic are trademarks of Anthropic. OpenAI, ChatGPT and Codex are
+    trademarks of OpenAI. The names are used only to say what the software
+    works with.
+12. **Not legal advice.** Nothing in this repository is legal advice. If you
+    are unsure whether you may use it, ask the provider or a lawyer.
+
+## License
+
+The code is released under the [MIT License](LICENSE). Parts of
+it derive from LiteLLM, copyright Berri AI, whose notice is kept in that file.
+The license covers only the code in this repository. It gives you no rights to any Anthropic or OpenAI
+service, and the recommendations above still stand.
