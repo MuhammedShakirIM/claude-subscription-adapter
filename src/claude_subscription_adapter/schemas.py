@@ -1,10 +1,13 @@
 """Local protocol types; no provider framework dependency."""
 
+import re
 from time import time
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+IMAGE_DATA_URL = re.compile(r"data:(image/(?:png|jpeg|gif|webp));base64,")
 
 AllMessageValues = dict[str, Any]
 GenericStreamingChunk = dict[str, Any]
@@ -101,9 +104,25 @@ class TextPart(BaseModel):
     text: str
 
 
+class ImageUrl(BaseModel):
+    url: str
+
+    @field_validator("url")
+    @classmethod
+    def embedded(cls, value: str) -> str:
+        if not IMAGE_DATA_URL.match(value):
+            raise ValueError("images must be base64 data URLs: data:image/<png|jpeg|gif|webp>;base64,<data>")
+        return value
+
+
+class ImagePart(BaseModel):
+    type: Literal["image_url"]
+    image_url: ImageUrl
+
+
 class InputMessage(BaseModel):
     role: Literal["system", "developer", "user", "assistant", "tool"]
-    content: str | list[TextPart] | None = None
+    content: str | list[Annotated[TextPart | ImagePart, Field(discriminator="type")]] | None = None
     name: str | None = None
     tool_call_id: str | None = None
     tool_calls: list[ToolCall] | None = None
@@ -132,6 +151,9 @@ class ChatRequest(BaseModel):
         pending: set[str] = set()
         seen: set[str] = set()
         for message in self.messages:
+            parts = message.content if isinstance(message.content, list) else []
+            if message.role != "user" and any(isinstance(part, ImagePart) for part in parts):
+                raise ValueError("only user messages can contain images")
             if message.role == "tool":
                 if message.tool_call_id not in pending:
                     raise ValueError("tool result must reference an outstanding assistant tool_call_id")

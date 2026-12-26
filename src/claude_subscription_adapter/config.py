@@ -6,6 +6,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from .codex.home import DEFAULT_MODEL as DEFAULT_CODEX_MODEL
+
 DEFAULT_MODELS = {"sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5"}
 
 
@@ -15,6 +17,17 @@ class ServerConfig:
     port: int = 9001
     api_key: str | None = None
     models: dict[str, str] = field(default_factory=lambda: DEFAULT_MODELS.copy())
+
+    codex_model: str = DEFAULT_CODEX_MODEL
+
+    def route(self, name: str) -> tuple[str, str]:
+        """The CLI that answers a requested model ("claude" or "codex") and the model name it is given."""
+        model = self.models.get(name, name).strip()
+        if model == "codex":
+            return "codex", self.codex_model
+        if model.startswith("codex/") and model != "codex/":
+            return "codex", model.removeprefix("codex/")
+        return ("codex" if model.startswith("gpt-") else "claude"), model
 
     def validate(self):
         try:
@@ -51,6 +64,7 @@ class ServerConfig:
             port=port,
             api_key=os.getenv("CSA_API_KEY"),
             models=models,
+            codex_model=os.getenv("CODEX_MODEL", "").strip() or DEFAULT_CODEX_MODEL,
         )
         config.validate()
         return config

@@ -10,7 +10,7 @@ from typing import Final
 
 from pydantic import TypeAdapter, ValidationError
 
-from .errors import raise_public
+from .errors import OutOfTurns, PromptTooLong, UnexpectedExit, raise_public
 from .schemas import AdapterError, AllMessageValues, Choices, GenericStreamingChunk, Message, ModelResponse
 from .sessions import NewSession, ResumeSession, SessionDecision, SessionStore
 from .streaming import StreamState, ToolCall, advance, answer_of, close_stream
@@ -318,7 +318,14 @@ class CompletionService:
         finally:
             await events.aclose()
         if failure is not None:
-            if call.session_key is not None and isinstance(call.session, NewSession):
+            # A resumed conversation is dropped only when the failure may be its own: a busy machine or a usage limit
+            # leaves it as it is, but a broken or overlong one would fail every later request too.
+            own: Final = isinstance(failure, (PromptTooLong, UnexpectedExit, OutOfTurns))
+            if (
+                call.session_key is not None
+                and call.session is not None
+                and (isinstance(call.session, NewSession) or own)
+            ):
                 await self._sessions.discard(call.session_key, call.session.session_id)
             raise raise_public(failure)
         if call.session_key is not None:

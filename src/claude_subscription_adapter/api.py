@@ -7,6 +7,7 @@ import secrets
 from contextlib import asynccontextmanager, suppress
 from datetime import timedelta
 from time import monotonic, time
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, Request
@@ -14,6 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.exceptions import HTTPException
 
+from .codex import CodexService
 from .config import ServerConfig
 from .schemas import AdapterError, ChatRequest, ModelResponse
 from .service import CompletionService
@@ -23,10 +25,11 @@ from .transport import build_process_env, read_settings, transcripts_dir
 logger = logging.getLogger(__name__)
 
 
-def create_app(config=None, service=None):
+def create_app(config=None, service=None, codex=None):
     config = config or ServerConfig.from_env()
     config.validate()
     service = service or CompletionService()
+    codex = codex or CodexService()
 
     @asynccontextmanager
     async def lifespan(app):
@@ -39,12 +42,15 @@ def create_app(config=None, service=None):
                 transcripts_dir=transcripts_dir(settings.working_directory),
             )
         )
+        codex_sweep = asyncio.create_task(codex.sweep_forever())
         try:
             yield
         finally:
-            sweep.cancel()
-            with suppress(asyncio.CancelledError):
-                await sweep
+            for task in (sweep, codex_sweep):
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+            await codex.aclose()
 
     app = FastAPI(title="Claude Subscription Adapter", version="0.1.0", lifespan=lifespan)
     app.state.service = service
@@ -86,7 +92,10 @@ def create_app(config=None, service=None):
         return {"status": "ok"}
 
     @app.get("/ready", dependencies=[Depends(authorize)])
-    async def ready():
+    async def ready(provider: Literal["claude", "codex"] = "claude"):
+        if provider == "codex":
+            await codex.check_ready()
+            return {"status": "ready"}
         settings = read_settings(service._environment)
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -113,19 +122,17 @@ def create_app(config=None, service=None):
 
     @app.get("/v1/models", dependencies=[Depends(authorize)])
     async def models():
-        return {
-            "object": "list",
-            "data": [
-                {
-                    "id": alias,
-                    "object": "model",
-                    "created": 0,
-                    "owned_by": "local",
-                    "claude_code_model": model,
-                }
-                for alias, model in config.models.items()
-            ],
-        }
+        def listed(alias):
+            provider, model = config.route(alias)
+            return {
+                "id": alias,
+                "object": "model",
+                "created": 0,
+                "owned_by": "local",
+                "claude_code_model" if provider == "claude" else "codex_model": model,
+            }
+
+        return {"object": "list", "data": [listed(alias) for alias in dict.fromkeys([*config.models, "codex"])]}
 
     @app.post("/v1/chat/completions", response_model=ModelResponse, dependencies=[Depends(authorize)])
     async def completions(body: ChatRequest):
@@ -154,7 +161,8 @@ def create_app(config=None, service=None):
             )
 
         data = body.model_dump(exclude_none=True)
-        model = config.models.get(body.model, body.model)
+        provider, model = config.route(body.model)
+        answering = codex if provider == "codex" else service
         options = {k: v for k, v in data.items() if k not in {"model", "messages", "stream", "metadata"}}
         kwargs = {
             "model": model,
@@ -164,7 +172,7 @@ def create_app(config=None, service=None):
         }
         if not body.stream:
             try:
-                response = await service.acompletion(**kwargs, on_started=on_started)
+                response = await answering.acompletion(**kwargs, on_started=on_started)
                 response.model = body.model
                 outcome = "success"
                 return response
@@ -180,7 +188,7 @@ def create_app(config=None, service=None):
                 raise
             finally:
                 log_completion()
-        stream = service.astreaming(**kwargs, on_started=on_started)
+        stream = answering.astreaming(**kwargs, on_started=on_started)
         try:
             first = await anext(stream)
         except asyncio.CancelledError:
@@ -228,6 +236,8 @@ def create_app(config=None, service=None):
                         delta["content"] = chunk["text"]
                     if chunk.get("tool_use"):
                         delta["tool_calls"] = [chunk["tool_use"]]
+                    if chunk.get("provider_specific_fields"):
+                        delta["provider_specific_fields"] = chunk["provider_specific_fields"]
                     if delta or chunk["is_finished"]:
                         yield event(delta, chunk["finish_reason"] if chunk["is_finished"] else None)
                     if chunk["is_finished"] and body.stream_options and body.stream_options.include_usage:

@@ -106,7 +106,14 @@ async def test_validation_auth_and_schema():
                 "created": 0,
                 "owned_by": "local",
                 "claude_code_model": "claude-sonnet-5",
-            }
+            },
+            {
+                "id": "codex",
+                "object": "model",
+                "created": 0,
+                "owned_by": "local",
+                "codex_model": "gpt-6.1-sol",
+            },
         ]
         assert (await c.get("/openapi.json")).json()["paths"]["/v1/chat/completions"]
         r = await c.post(

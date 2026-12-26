@@ -444,10 +444,11 @@ def test_a_session_run_never_skips_prompt_history_since_that_also_stops_the_tran
     assert "CLAUDE_CODE_SKIP_PROMPT_HISTORY" not in env
 
 
-def test_environment_builder_keeps_an_operator_override_of_nonessential_traffic():
-    env = build_process_env({"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "0"}, CLISettings())
+def test_environment_builder_drops_the_switches_that_break_web_search():
+    env = build_process_env({"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_TELEMETRY": "1"}, CLISettings())
 
-    assert env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "0"
+    assert "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" not in env
+    assert "DISABLE_TELEMETRY" not in env
 
 
 @pytest.mark.asyncio
@@ -532,7 +533,9 @@ def test_environment_builder_adds_exactly_the_hardening_keys():
 
     assert env == {
         "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "32000",
-        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        "DISABLE_ERROR_REPORTING": "1",
+        "DISABLE_AUTOUPDATER": "1",
+        "DISABLE_BUG_COMMAND": "1",
         "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
         "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
         "CLAUDE_CODE_SKIP_PROMPT_HISTORY": "1",
@@ -974,7 +977,7 @@ async def test_the_tools_file_holds_the_caller_schemas_and_is_removed_afterwards
 
     def spawn():
         args = spawner.calls[0]["args"]
-        tools_file = json.loads(args[args.index("--mcp-config") + 1])["mcpServers"]["c"]["args"][1]
+        tools_file = json.loads(args[args.index("--mcp-config") + 1])["mcpServers"]["c"]["args"][-1]
         seen["path"] = tools_file
         seen["tools"] = json.loads(Path(tools_file).read_text(encoding="utf-8"))
         return FakeProcess(exit_code=exit_code)

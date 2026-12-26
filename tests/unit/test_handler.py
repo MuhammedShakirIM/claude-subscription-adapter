@@ -8,11 +8,13 @@ from claude_subscription_adapter.errors import (
     CLIFailure,
     CLINotAuthenticated,
     CLINotInstalled,
+    OutOfTurns,
     PromptTooLong,
     QueueFull,
     RateLimited,
     TimedOut,
     UnexpectedExit,
+    UsageLimitReached,
 )
 from claude_subscription_adapter.schemas import AdapterError as CustomLLMError
 from claude_subscription_adapter.service import CompletionService as ClaudeCodeCLI
@@ -440,7 +442,7 @@ async def test_caller_tools_reach_the_cli_through_the_stub_server():
     args = spawner.calls[0]["args"]
     config = json.loads(args[args.index("--mcp-config") + 1])
     assert "mcp__c" in args[args.index("--allowedTools") + 1 : args.index("--max-turns")]
-    assert config["mcpServers"]["c"]["args"][0].endswith("client_tools_server.py")
+    assert config["mcpServers"]["c"]["args"][1].endswith("client_tools_server.py")
 
 
 @pytest.mark.asyncio
@@ -536,6 +538,7 @@ _FAILURES = (
     ({"stderr": b"invalid api key", "exit_code": 1}, CLINotAuthenticated, 503, ("not authenticated", "log in")),
     ({"stderr": b"rate limit exceeded", "exit_code": 1}, RateLimited, 429, ("rate limited", "rate limit exceeded")),
     ({"stderr": b"prompt is too long", "exit_code": 1}, PromptTooLong, 400, ("too long",)),
+    ({"stderr": b"usage limit reached", "exit_code": 1}, UsageLimitReached, 429, ("usage limit",)),
     ({"stderr": b"segfault", "exit_code": 139}, UnexpectedExit, 502, ("exited with code 139", "segfault")),
 )
 
@@ -599,7 +602,7 @@ async def test_a_request_arriving_at_a_full_line_gets_a_busy_429_and_spawns_noth
 
 def test_every_failure_variant_is_exercised_by_the_public_error_tests():
     """A new `CLIFailure` member must fail this list rather than quietly reach callers as a generic 500."""
-    covered = {failure for _, failure, _, _ in _FAILURES} | {TimedOut, QueueFull}
+    covered = {failure for _, failure, _, _ in _FAILURES} | {TimedOut, QueueFull, OutOfTurns}
 
     assert covered == set(CLIFailure.__args__)
 

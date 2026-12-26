@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import (
     Any,  # GenericStreamingChunk.provider_specific_fields is dict[str, Any]
     Final,
@@ -42,6 +42,14 @@ class ToolCall:
 
 
 @dataclass(frozen=True, slots=True)
+class SearchProgress:
+    kind: SearchProgressKind
+    id: str
+    query: str = ""
+    summary: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class StreamState:
     """Everything the fold needs between events: the answer so far, the dedup flag, and the best usage seen."""
 
@@ -52,7 +60,10 @@ class StreamState:
     result_usage: Mapping[str, object] | None = None
     stop_reason: str = ""
     pending_search_ids: tuple[str, ...] = ()
-    search_progress: tuple[SearchProgressKind, ...] = ()
+    search_progress: tuple["SearchProgress", ...] = ()
+    search_queries: Mapping[str, str] = field(default_factory=dict)
+    message_id: str = ""
+    message_usage: Mapping[str, Mapping[str, object]] = field(default_factory=dict)
     client_tools: tuple[ClientTool, ...] = ()
     tool_calls: tuple[ToolCall, ...] = ()
     awaiting_caller: bool = False
@@ -97,8 +108,52 @@ def _usage_of(payload: Mapping[str, object], key: str = "usage") -> Mapping[str,
     return _object_at(payload, key)
 
 
+def _noted_usage(
+    state: StreamState, message_id: str, usage: Mapping[str, object] | None
+) -> Mapping[str, Mapping[str, object]]:
+    """Each API call's usage by its message id, the latest word winning."""
+    if not message_id or usage is None:
+        return state.message_usage
+    return {**state.message_usage, message_id: {**state.message_usage.get(message_id, {}), **usage}}
+
+
+def _search_queries(message: Mapping[str, object]) -> Mapping[str, str]:
+    try:
+        blocks: Final = _BLOCKS_ADAPTER.validate_python(message.get("content"))
+    except ValidationError:
+        return {}
+    return {
+        _text_of(block.get("id")): _text_of((_object_at(block, "input") or {}).get("query"))
+        for block in blocks
+        if block.get("type") == "tool_use" and block.get("name") == _WEB_SEARCH_TOOL_NAME
+    }
+
+
+def _search_summary(message: Mapping[str, object]) -> str:
+    """How many results a search found and the first titles, never the pages."""
+    try:
+        block: Final = _BLOCKS_ADAPTER.validate_python(message.get("content"))[0]
+    except (ValidationError, IndexError):
+        return ""
+    if block.get("is_error") is True:
+        return "the search failed"
+    content: Final = _text_of(block.get("content"))
+    if "Links: " not in content:
+        return ""
+    try:
+        links: Final = _BLOCKS_ADAPTER.validate_json(content.split("Links: ", 1)[1].split("\n", 1)[0])
+    except ValidationError:
+        return ""
+    titles: Final = "; ".join(_text_of(link.get("title")) for link in links[:3])
+    return f"{len(links)} result{'s' if len(links) != 1 else ''}: {titles}"[:200]
+
+
 def _fold_stream_event(state: StreamState, inner: Mapping[str, object]) -> StreamState:
     inner_type: Final = inner.get("type")
+    if inner_type == "message_start":
+        started: Final = _object_at(inner, "message") or {}
+        message_id: Final = _text_of(started.get("id"))
+        return replace(state, message_id=message_id, message_usage=_noted_usage(state, message_id, _usage_of(started)))
     if inner_type == "content_block_delta":
         delta: Final = _object_at(inner, "delta")
         # `thinking_delta` and `signature_delta` share this event shape; neither belongs in the answer.
@@ -111,6 +166,7 @@ def _fold_stream_event(state: StreamState, inner: Mapping[str, object]) -> Strea
         return replace(
             state,
             delta_usage=_usage_of(inner) or state.delta_usage,
+            message_usage=_noted_usage(state, state.message_id, _usage_of(inner)),
             stop_reason=stop_reason or state.stop_reason,
             # Every snapshot of the turn precedes its `message_delta`, so all parallel calls are in by now.
             awaiting_caller=state.awaiting_caller or (stop_reason == "tool_use" and bool(state.tool_calls)),
@@ -125,7 +181,7 @@ def _fold_stream_event(state: StreamState, inner: Mapping[str, object]) -> Strea
         return replace(
             state,
             pending_search_ids=(*state.pending_search_ids, tool_use_id),
-            search_progress=(*state.search_progress, "started"),
+            search_progress=(*state.search_progress, SearchProgress("started", tool_use_id)),
         )
     return state
 
@@ -161,6 +217,8 @@ def _fold_assistant(state: StreamState, message: Mapping[str, object]) -> Stream
         state,
         text_parts=(*state.text_parts, snapshot) if snapshot else state.text_parts,
         snapshot_usage=_usage_of(message) or state.snapshot_usage,
+        message_usage=_noted_usage(state, _text_of(message.get("id")), _usage_of(message)),
+        search_queries={**state.search_queries, **_search_queries(message)},
         tool_calls=(*state.tool_calls, *_caller_tool_calls(state, message)),
     )
 
@@ -183,7 +241,10 @@ def _fold_user(state: StreamState, message: Mapping[str, object]) -> StreamState
     return replace(
         state,
         pending_search_ids=tuple(id_ for id_ in state.pending_search_ids if id_ != tool_use_id),
-        search_progress=(*state.search_progress, "results"),
+        search_progress=(
+            *state.search_progress,
+            SearchProgress("results", tool_use_id, state.search_queries.get(tool_use_id, ""), _search_summary(message)),
+        ),
     )
 
 
@@ -213,7 +274,8 @@ def advance(state: StreamState, event: Mapping[str, object]) -> tuple[StreamStat
     folded: Final = _fold(state, event)
     new_text: Final = tuple(text_chunk(text) for text in folded.text_parts[len(state.text_parts) :])
     new_progress: Final = tuple(
-        search_progress_chunk(kind) for kind in folded.search_progress[len(state.search_progress) :]
+        web_search_chunk(id=step.id, status=step.kind, query=step.query, summary=step.summary, claude=True)
+        for step in folded.search_progress[len(state.search_progress) :]
     )
     new_calls: Final = tuple(
         tool_call_chunk(call, index) for index, call in enumerate(folded.tool_calls) if index >= len(state.tool_calls)
@@ -222,7 +284,23 @@ def advance(state: StreamState, event: Mapping[str, object]) -> tuple[StreamStat
 
 
 def _final_usage(state: StreamState) -> Usage:
-    """The terminal `result` totals win; a mid-stream `message_delta` is the next best; a snapshot is a floor."""
+    """The terminal `result` totals win; a mid-stream `message_delta` is the next best; a snapshot is a floor.
+
+    A run stopped to hand back tool calls has no `result`, so its API calls are summed: an earlier round (a web
+    search) counts too.
+    """
+    if state.result_usage is None and state.message_usage:
+        parts: Final = tuple(read_cli_usage(dict(usage)) for usage in state.message_usage.values())
+        return Usage(
+            prompt_tokens=sum(part.prompt_tokens for part in parts),
+            completion_tokens=sum(part.completion_tokens for part in parts),
+            total_tokens=sum(part.total_tokens for part in parts),
+            prompt_tokens_details=PromptTokensDetailsWrapper(
+                text_tokens=sum(part.prompt_tokens_details.text_tokens for part in parts)
+            ),
+            cache_creation_input_tokens=sum(part.cache_creation_input_tokens for part in parts),
+            cache_read_input_tokens=sum(part.cache_read_input_tokens for part in parts),
+        )
     payload: Final = state.result_usage or state.delta_usage or state.snapshot_usage
     return read_cli_usage(dict(payload)) if payload is not None else read_cli_usage({})
 
@@ -266,13 +344,18 @@ def text_chunk(text: str) -> GenericStreamingChunk:
     return GenericStreamingChunk(text=text, is_finished=False, finish_reason="", usage=None, index=0)
 
 
-def search_progress_chunk(kind: SearchProgressKind) -> GenericStreamingChunk:
+def web_search_chunk(
+    *, id: str, status: SearchProgressKind, query: str = "", summary: str = "", claude: bool = False
+) -> GenericStreamingChunk:
     """A caller-visible marker that a web search started or finished, carried outside `text`.
 
     Progress rides `provider_specific_fields` rather than `text` so `assemble_answer`'s text join
     stays answer-only with no new filtering logic, and a caller cannot mistake progress for content.
     """
-    fields: Final[dict[str, Any]] = {_PROGRESS_FIELD: kind}  # mutable-ok: GenericStreamingChunk requires dict[str, Any]
+    fields: Final[dict[str, Any]] = {  # mutable-ok: GenericStreamingChunk requires dict[str, Any]
+        **({_PROGRESS_FIELD: status} if claude else {}),
+        "web_search": {"id": id, "status": status, "query": query, "summary": summary},
+    }
     return GenericStreamingChunk(
         text="",
         is_finished=False,
@@ -365,8 +448,8 @@ __all__ = [
     "assemble_answer",
     "close_stream",
     "closing_chunk",
-    "search_progress_chunk",
     "stream_chunks",
     "text_chunk",
     "tool_call_chunk",
+    "web_search_chunk",
 ]
